@@ -1,0 +1,22 @@
+# Rust build artifacts
+/target
+
+# Documentation files
+ARCHITECTURE.md
+DELIVERY_CHECKLIST.md
+INDEX.md
+PROJECT_SUMMARY.md
+QUICKSTART.md
+README.md
+
+# Temporary files
+replay.bin
+test_game.bat
+
+# IDE files
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db

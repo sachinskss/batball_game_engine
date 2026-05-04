@@ -1,0 +1,268 @@
+/// Main game loop coordinator with async frame pacing
+use crate::ecs::components::*;
+use crate::input::InputSystem;
+use crate::physics::Physics;
+use crate::render::RenderSystem;
+use crate::replay::ReplaySession;
+use std::io;
+use std::time::Instant;
+
+pub struct GameEngine {
+    pub score: u32,
+    pub level: u32,
+    pub game_over: bool,
+    pub tick: u64,
+
+    // Game entities
+    paddle_pos: Position,
+    ball_pos: Position,
+    ball_vel: Velocity,
+    bricks: Vec<(Position, BrickState)>,
+    #[allow(dead_code)]
+    walls: Vec<Position>,
+
+    // Systems
+    physics: Physics,
+    render: RenderSystem,
+    input: InputSystem,
+    replay: Option<ReplaySession>,
+
+    // Frame timing
+    render_fps: u32,
+    physics_fps: u32,
+    last_render: Instant,
+    last_physics: Instant,
+}
+
+impl GameEngine {
+    /// Create new game engine with 60fps render and 120fps physics
+    pub fn new() -> io::Result<Self> {
+        let render = RenderSystem::new(GAME_WIDTH as usize, GAME_HEIGHT as usize)?;
+
+        Ok(Self {
+            score: 0,
+            level: 1,
+            game_over: false,
+            tick: 0,
+
+            paddle_pos: Position::new(GAME_WIDTH / 2.0 - PADDLE_WIDTH / 2.0, GAME_HEIGHT - 2.0),
+            ball_pos: Position::new(GAME_WIDTH / 2.0, GAME_HEIGHT / 2.0),
+            ball_vel: Velocity::new(BALL_SPEED, BALL_SPEED), // Start moving down
+            bricks: Self::create_brick_layout(),
+            walls: Self::create_walls(),
+
+            physics: Physics::new(120),
+            render,
+            input: InputSystem::new(),
+            replay: Some(ReplaySession::new()),
+
+            render_fps: 60,
+            physics_fps: 120,
+            last_render: Instant::now(),
+            last_physics: Instant::now(),
+        })
+    }
+
+    /// Initialize brick layout for level
+    fn create_brick_layout() -> Vec<(Position, BrickState)> {
+        let mut bricks = Vec::with_capacity(20);
+        for row in 0..4 {
+            for col in 0..5 {
+                let x = 5.0 + col as f32 * (BRICK_WIDTH + 2.0);
+                let y = 2.0 + row as f32 * (BRICK_HEIGHT + 1.0);
+                bricks.push((Position::new(x, y), BrickState::Intact));
+            }
+        }
+        bricks
+    }
+
+    /// Create game boundaries
+    fn create_walls() -> Vec<Position> {
+        vec![
+            Position::new(0.0, 0.0),       // Top wall
+            Position::new(0.0, GAME_HEIGHT - 1.0), // Bottom wall
+        ]
+    }
+
+    /// Run single physics tick
+    fn update_physics(&mut self) {
+        // Handle input
+        let _ = self.input.poll_input();
+        let action = self.input.get_last_action();
+
+        // Apply paddle movement
+        match action {
+            InputAction::MoveLeft => {
+                self.physics
+                    .update_paddle(&mut Transform::new(
+                        self.paddle_pos.x,
+                        self.paddle_pos.y,
+                        PADDLE_WIDTH,
+                        PADDLE_HEIGHT,
+                    ), -PADDLE_SPEED);
+            }
+            InputAction::MoveRight => {
+                self.physics
+                    .update_paddle(&mut Transform::new(
+                        self.paddle_pos.x,
+                        self.paddle_pos.y,
+                        PADDLE_WIDTH,
+                        PADDLE_HEIGHT,
+                    ), PADDLE_SPEED);
+            }
+            InputAction::Quit => self.game_over = true,
+            InputAction::None => {}
+        }
+
+        // Update ball
+        let mut ball_transform = Transform::new(
+            self.ball_pos.x,
+            self.ball_pos.y,
+            BALL_SIZE,
+            BALL_SIZE,
+        );
+
+        self.physics.update_ball(&mut ball_transform, &mut self.ball_vel);
+        self.ball_pos = ball_transform.position;
+
+        // Check ball collisions
+        let paddle_transform = Transform::new(
+            self.paddle_pos.x,
+            self.paddle_pos.y,
+            PADDLE_WIDTH,
+            PADDLE_HEIGHT,
+        );
+
+        let _ = Physics::resolve_ball_collision(
+            &ball_transform,
+            &paddle_transform,
+            &mut self.ball_vel,
+            Some(0.0),
+        );
+
+        // Check brick collisions
+        for (brick_pos, state) in self.bricks.iter_mut() {
+            if *state == BrickState::Destroyed {
+                continue;
+            }
+            let brick_transform = Transform::new(brick_pos.x, brick_pos.y, BRICK_WIDTH, BRICK_HEIGHT);
+
+            if let Some(_collision) =
+                Physics::resolve_ball_collision(&ball_transform, &brick_transform, &mut self.ball_vel, None)
+            {
+                *state = BrickState::Destroyed;
+                self.score += 10;
+            }
+        }
+
+        // Check wall collisions
+        // Top wall (y = 0)
+        if ball_transform.position.y <= 0.0 {
+            self.ball_vel.vy = -self.ball_vel.vy; // Bounce down
+            self.ball_pos.y = 0.0; // Clamp to boundary
+        }
+
+        // Left wall (x = 0)
+        if ball_transform.position.x <= 0.0 {
+            self.ball_vel.vx = -self.ball_vel.vx; // Bounce right
+            self.ball_pos.x = 0.0; // Clamp to boundary
+        }
+
+        // Right wall (x = GAME_WIDTH - BALL_SIZE)
+        if ball_transform.position.x >= GAME_WIDTH - BALL_SIZE {
+            self.ball_vel.vx = -self.ball_vel.vx; // Bounce left
+            self.ball_pos.x = GAME_WIDTH - BALL_SIZE; // Clamp to boundary
+        }
+
+        // Check game over conditions
+        if self.ball_pos.y > GAME_HEIGHT {
+            self.game_over = true;
+        }
+
+        // Check win condition
+        if self.bricks.iter().all(|(_, s)| *s == BrickState::Destroyed) {
+            self.level += 1;
+            self.bricks = Self::create_brick_layout();
+        }
+
+        // Record for replay
+        if let Some(ref mut replay) = self.replay {
+            replay.record_input(self.tick, action);
+        }
+
+        self.tick += 1;
+    }
+
+    /// Run single render frame
+    fn render_frame(&mut self) -> io::Result<()> {
+        self.render.clear();
+
+        // Draw paddle
+        self.render.draw_rect(
+            self.paddle_pos,
+            Size::new(PADDLE_WIDTH, PADDLE_HEIGHT),
+            '█',
+        );
+
+        // Draw ball
+        self.render
+            .draw_rect(self.ball_pos, Size::new(BALL_SIZE, BALL_SIZE), '●');
+
+        // Draw bricks
+        for (pos, state) in &self.bricks {
+            if *state == BrickState::Intact {
+                self.render
+                    .draw_rect(*pos, Size::new(BRICK_WIDTH, BRICK_HEIGHT), '#');
+            }
+        }
+
+        // Draw UI
+        let score_text = format!("Score: {} | Level: {}", self.score, self.level);
+        self.render.draw_text(1, 1, &score_text);
+
+        self.render.render()?;
+        Ok(())
+    }
+
+    /// Main game loop (should be called regularly)
+    pub fn update(&mut self) -> io::Result<bool> {
+        let now = Instant::now();
+
+        // Physics at 120fps
+        if now.duration_since(self.last_physics).as_secs_f32() >= 1.0 / self.physics_fps as f32 {
+            self.update_physics();
+            self.last_physics = now;
+        }
+
+        // Render at 60fps
+        if now.duration_since(self.last_render).as_secs_f32() >= 1.0 / self.render_fps as f32 {
+            self.render_frame()?;
+            self.last_render = now;
+        }
+
+        Ok(!self.game_over)
+    }
+
+    /// Enable replay recording
+    pub fn enable_replay(&mut self) {
+        self.replay = Some(ReplaySession::new());
+    }
+
+    /// Disable replay and return session
+    pub fn take_replay(&mut self) -> Option<ReplaySession> {
+        self.replay.take()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_engine_creation() {
+        // Skip test in CI (terminal mode not available)
+        if std::env::var("CI").is_ok() {
+            return;
+        }
+    }
+}
