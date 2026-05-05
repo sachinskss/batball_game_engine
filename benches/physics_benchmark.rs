@@ -11,7 +11,7 @@ fn bench_position_integration(c: &mut Criterion) {
 
         b.iter(|| {
             for _ in 0..1000 {
-                MovementSystem::integrate_position(&mut transform, &velocity, dt);
+                MovementSystem::integrate_position(&mut transform, &velocity, dt, false);
             }
         });
     });

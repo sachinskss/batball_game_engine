@@ -23,17 +23,18 @@ impl MovementSystem {
         }
     }
 
-    /// Update position based on velocity with boundary clamping
-    pub fn integrate_position(transform: &mut Transform, velocity: &Velocity, dt: f32) {
-        let new_x = (transform.position.x + velocity.vx * dt)
-            .max(0.0)
-            .min(GAME_WIDTH - transform.size.width);
-        let new_y = (transform.position.y + velocity.vy * dt)
-            .max(0.0)
-            .min(GAME_HEIGHT - transform.size.height);
+    /// Update position based on velocity with optional boundary clamping
+    pub fn integrate_position(transform: &mut Transform, velocity: &Velocity, dt: f32, clamp: bool) {
+        let new_x = transform.position.x + velocity.vx * dt;
+        let new_y = transform.position.y + velocity.vy * dt;
 
-        transform.position.x = new_x;
-        transform.position.y = new_y;
+        if clamp {
+            transform.position.x = new_x.max(0.0).min(GAME_WIDTH - transform.size.width);
+            transform.position.y = new_y.max(0.0).min(GAME_HEIGHT - transform.size.height);
+        } else {
+            transform.position.x = new_x;
+            transform.position.y = new_y;
+        }
     }
 }
 

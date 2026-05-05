@@ -1,5 +1,6 @@
 /// Main game loop coordinator with async frame pacing
 use crate::ecs::components::*;
+use crate::ecs::systems::CollisionSide;
 use crate::input::InputSystem;
 use crate::physics::Physics;
 use crate::render::RenderSystem;
@@ -47,7 +48,7 @@ impl GameEngine {
 
             paddle_pos: Position::new(GAME_WIDTH / 2.0 - PADDLE_WIDTH / 2.0, GAME_HEIGHT - 2.0),
             ball_pos: Position::new(GAME_WIDTH / 2.0, GAME_HEIGHT / 2.0),
-            ball_vel: Velocity::new(BALL_SPEED, BALL_SPEED), // Start moving down
+            ball_vel: Velocity::new(0.0, BALL_SPEED), // Start moving straight down
             bricks: Self::create_brick_layout(),
             walls: Self::create_walls(),
 
@@ -93,22 +94,24 @@ impl GameEngine {
         // Apply paddle movement
         match action {
             InputAction::MoveLeft => {
-                self.physics
-                    .update_paddle(&mut Transform::new(
-                        self.paddle_pos.x,
-                        self.paddle_pos.y,
-                        PADDLE_WIDTH,
-                        PADDLE_HEIGHT,
-                    ), -PADDLE_SPEED);
+                let mut paddle_transform = Transform::new(
+                    self.paddle_pos.x,
+                    self.paddle_pos.y,
+                    PADDLE_WIDTH,
+                    PADDLE_HEIGHT,
+                );
+                self.physics.update_paddle(&mut paddle_transform, -PADDLE_SPEED);
+                self.paddle_pos = paddle_transform.position;
             }
             InputAction::MoveRight => {
-                self.physics
-                    .update_paddle(&mut Transform::new(
-                        self.paddle_pos.x,
-                        self.paddle_pos.y,
-                        PADDLE_WIDTH,
-                        PADDLE_HEIGHT,
-                    ), PADDLE_SPEED);
+                let mut paddle_transform = Transform::new(
+                    self.paddle_pos.x,
+                    self.paddle_pos.y,
+                    PADDLE_WIDTH,
+                    PADDLE_HEIGHT,
+                );
+                self.physics.update_paddle(&mut paddle_transform, PADDLE_SPEED);
+                self.paddle_pos = paddle_transform.position;
             }
             InputAction::Quit => self.game_over = true,
             InputAction::None => {}
@@ -133,12 +136,28 @@ impl GameEngine {
             PADDLE_HEIGHT,
         );
 
-        let _ = Physics::resolve_ball_collision(
+        if let Some(side) = Physics::resolve_ball_collision(
             &ball_transform,
             &paddle_transform,
             &mut self.ball_vel,
             Some(0.0),
-        );
+        ) {
+            if side == CollisionSide::Top {
+                // Calculate angle based on hit position
+                let paddle_center = self.paddle_pos.x + PADDLE_WIDTH / 2.0;
+                let ball_center = self.ball_pos.x + BALL_SIZE / 2.0;
+                let hit_offset = (ball_center - paddle_center) / (PADDLE_WIDTH / 2.0);
+                self.ball_vel.vx = hit_offset * BALL_SPEED * 0.5;
+                self.ball_vel.vy = -BALL_SPEED; // Ensure upward bounce
+
+                // Normalize velocity to maintain constant speed
+                let speed = (self.ball_vel.vx * self.ball_vel.vx + self.ball_vel.vy * self.ball_vel.vy).sqrt();
+                if speed > 0.0 {
+                    self.ball_vel.vx = self.ball_vel.vx / speed * BALL_SPEED;
+                    self.ball_vel.vy = self.ball_vel.vy / speed * BALL_SPEED;
+                }
+            }
+        }
 
         // Check brick collisions
         for (brick_pos, state) in self.bricks.iter_mut() {

@@ -13,7 +13,7 @@ impl Physics {
     pub fn new(fps: u32) -> Self {
         Self {
             dt: 1.0 / fps as f32,
-            gravity: 0.0, // No gravity in breakout
+            gravity: 20.0, // Gravity acceleration (positive Y down)
             max_velocity: 30.0,
             damping: 0.99,
         }
@@ -21,21 +21,20 @@ impl Physics {
 
     /// Update ball position with velocity
     pub fn update_ball(&self, transform: &mut Transform, velocity: &mut Velocity) {
+        // Apply gravity
+        velocity.vy += self.gravity * self.dt;
+
         // Clamp velocity
         MovementSystem::clamp_velocity(velocity, self.max_velocity);
 
-        // Integrate position
-        MovementSystem::integrate_position(transform, velocity, self.dt);
-
-        // Apply damping
-        velocity.vx *= self.damping;
-        velocity.vy *= self.damping;
+        // Integrate position without clamping (ball can go outside bounds for bouncing)
+        MovementSystem::integrate_position(transform, velocity, self.dt, false);
     }
 
     /// Update paddle position with input-based movement
     pub fn update_paddle(&self, transform: &mut Transform, input_vx: f32) {
         let paddle_velocity = Velocity::new(input_vx, 0.0);
-        MovementSystem::integrate_position(transform, &paddle_velocity, self.dt);
+        MovementSystem::integrate_position(transform, &paddle_velocity, self.dt, true);
     }
 
     /// Check collision and resolve ball physics

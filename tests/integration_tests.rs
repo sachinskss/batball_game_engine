@@ -12,7 +12,7 @@ mod tests {
         let velocity = Velocity::new(20.0, 0.0);
 
         let physics = Physics::new(120);
-        MovementSystem::integrate_position(&mut transform, &velocity, physics.dt);
+        MovementSystem::integrate_position(&mut transform, &velocity, physics.dt, true);
 
         assert!(transform.position.x > 40.0);
         assert_eq!(transform.position.y, 22.0); // No vertical movement
@@ -39,7 +39,7 @@ mod tests {
         let velocity = Velocity::new(50.0, 0.0); // Excessive velocity
 
         let physics = Physics::new(120);
-        MovementSystem::integrate_position(&mut transform, &velocity, physics.dt);
+        MovementSystem::integrate_position(&mut transform, &velocity, physics.dt, true);
 
         // Should clamp to game boundary
         assert!(transform.position.x + PADDLE_WIDTH <= GAME_WIDTH);

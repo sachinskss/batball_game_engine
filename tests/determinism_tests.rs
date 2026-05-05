@@ -34,8 +34,8 @@ mod tests {
 
         // Simulate 50 frames
         for _ in 0..50 {
-            MovementSystem::integrate_position(&mut pos1, &vel, physics.timestep());
-            MovementSystem::integrate_position(&mut pos2, &vel, physics.timestep());
+            MovementSystem::integrate_position(&mut pos1, &vel, physics.timestep(), false);
+            MovementSystem::integrate_position(&mut pos2, &vel, physics.timestep(), false);
         }
 
         assert!((pos1.position.x - pos2.position.x).abs() < 0.0001);
