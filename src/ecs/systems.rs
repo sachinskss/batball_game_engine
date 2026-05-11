@@ -46,7 +46,7 @@ impl CollisionSystem {
         let (a_min_x, a_min_y, a_max_x, a_max_y) = a.bounds();
         let (b_min_x, b_min_y, b_max_x, b_max_y) = b.bounds();
 
-        !(a_max_x < b_min_x || a_min_x > b_max_x || a_max_y < b_min_y || a_min_y > b_max_y)
+        !(a_max_x <= b_min_x || a_min_x >= b_max_x || a_max_y <= b_min_y || a_min_y >= b_max_y)
     }
 
     /// Determine which side of object b collides with object a

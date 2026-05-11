@@ -33,6 +33,7 @@ impl InputSystem {
             KeyCode::Left | KeyCode::Char('a') => InputAction::MoveLeft,
             KeyCode::Right | KeyCode::Char('d') => InputAction::MoveRight,
             KeyCode::Esc | KeyCode::Char('q') => InputAction::Quit,
+            KeyCode::Enter | KeyCode::Char(' ') => InputAction::Start, // Start or TryAgain depending on state
             _ => InputAction::None,
         }
     }

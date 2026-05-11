@@ -93,6 +93,16 @@ pub enum InputAction {
     MoveLeft,
     MoveRight,
     Quit,
+    Start,
+    TryAgain,
+}
+
+/// Game state
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GameState {
+    Menu,
+    Playing,
+    GameOver,
 }
 
 /// Timestamped input frame for replay
@@ -120,7 +130,7 @@ pub const BALL_SIZE: f32 = 1.0;
 pub const BRICK_WIDTH: f32 = 8.0;
 pub const BRICK_HEIGHT: f32 = 1.0;
 
-pub const BALL_SPEED: f32 = 15.0;
+pub const BALL_SPEED: f32 = 8.0;
 pub const PADDLE_SPEED: f32 = 20.0;
 
 #[cfg(test)]

@@ -13,9 +13,9 @@ impl Physics {
     pub fn new(fps: u32) -> Self {
         Self {
             dt: 1.0 / fps as f32,
-            gravity: 20.0, // Gravity acceleration (positive Y down)
+            gravity: 0.0, // No gravity for breakout-style physics
             max_velocity: 30.0,
-            damping: 0.99,
+            damping: 1.0, // No damping for constant speed
         }
     }
 
@@ -27,8 +27,20 @@ impl Physics {
         // Clamp velocity
         MovementSystem::clamp_velocity(velocity, self.max_velocity);
 
-        // Integrate position without clamping (ball can go outside bounds for bouncing)
-        MovementSystem::integrate_position(transform, velocity, self.dt, false);
+        // Integrate position with clamping to keep ball in bounds for rendering
+        MovementSystem::integrate_position(transform, velocity, self.dt, true);
+    }
+
+    /// Update ball position with custom clamping
+    pub fn update_ball_custom(&self, transform: &mut Transform, velocity: &mut Velocity, clamp: bool) {
+        // Apply gravity
+        velocity.vy += self.gravity * self.dt;
+
+        // Clamp velocity
+        MovementSystem::clamp_velocity(velocity, self.max_velocity);
+
+        // Integrate position with optional clamping
+        MovementSystem::integrate_position(transform, velocity, self.dt, clamp);
     }
 
     /// Update paddle position with input-based movement

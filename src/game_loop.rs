@@ -13,6 +13,8 @@ pub struct GameEngine {
     pub level: u32,
     pub game_over: bool,
     pub tick: u64,
+    pub lives: u32,
+    pub state: GameState,
 
     // Game entities
     paddle_pos: Position,
@@ -45,6 +47,8 @@ impl GameEngine {
             level: 1,
             game_over: false,
             tick: 0,
+            lives: 3,
+            state: GameState::Menu,
 
             paddle_pos: Position::new(GAME_WIDTH / 2.0 - PADDLE_WIDTH / 2.0, GAME_HEIGHT - 2.0),
             ball_pos: Position::new(GAME_WIDTH / 2.0, GAME_HEIGHT / 2.0),
@@ -80,8 +84,10 @@ impl GameEngine {
     /// Create game boundaries
     fn create_walls() -> Vec<Position> {
         vec![
-            Position::new(0.0, 0.0),       // Top wall
-            Position::new(0.0, GAME_HEIGHT - 1.0), // Bottom wall
+            Position::new(0.0, 0.0),                   // Top wall
+            Position::new(0.0, 0.0),                   // Left wall
+            Position::new(GAME_WIDTH - 1.0, 0.0),      // Right wall
+            Position::new(0.0, GAME_HEIGHT - 1.0),     // Bottom wall
         ]
     }
 
@@ -91,7 +97,35 @@ impl GameEngine {
         let _ = self.input.poll_input();
         let action = self.input.get_last_action();
 
-        // Apply paddle movement
+        match self.state {
+            GameState::Menu => {
+                if action == InputAction::Start {
+                    self.state = GameState::Playing;
+                    self.reset_ball();
+                }
+            }
+            GameState::Playing => {
+                self.handle_playing_input(action);
+                self.update_ball_physics();
+                self.check_collisions();
+                self.check_game_conditions();
+            }
+            GameState::GameOver => {
+                if action == InputAction::Start { // Reuse Start for TryAgain
+                    self.reset_game();
+                }
+            }
+        }
+
+        // Record for replay
+        if let Some(ref mut replay) = self.replay {
+            replay.record_input(self.tick, action);
+        }
+
+        self.tick += 1;
+    }
+
+    fn handle_playing_input(&mut self, action: InputAction) {
         match action {
             InputAction::MoveLeft => {
                 let mut paddle_transform = Transform::new(
@@ -114,10 +148,11 @@ impl GameEngine {
                 self.paddle_pos = paddle_transform.position;
             }
             InputAction::Quit => self.game_over = true,
-            InputAction::None => {}
+            _ => {}
         }
+    }
 
-        // Update ball
+    fn update_ball_physics(&mut self) {
         let mut ball_transform = Transform::new(
             self.ball_pos.x,
             self.ball_pos.y,
@@ -125,10 +160,21 @@ impl GameEngine {
             BALL_SIZE,
         );
 
-        self.physics.update_ball(&mut ball_transform, &mut self.ball_vel);
+        // Don't clamp ball position if it's falling off the bottom
+        let should_clamp = !(self.ball_pos.y >= GAME_HEIGHT - BALL_SIZE && self.ball_vel.vy > 0.0);
+        self.physics.update_ball_custom(&mut ball_transform, &mut self.ball_vel, should_clamp);
         self.ball_pos = ball_transform.position;
+    }
 
-        // Check ball collisions
+    fn check_collisions(&mut self) {
+        let ball_transform = Transform::new(
+            self.ball_pos.x,
+            self.ball_pos.y,
+            BALL_SIZE,
+            BALL_SIZE,
+        );
+
+        // Check ball collisions with paddle
         let paddle_transform = Transform::new(
             self.paddle_pos.x,
             self.paddle_pos.y,
@@ -147,7 +193,7 @@ impl GameEngine {
                 let paddle_center = self.paddle_pos.x + PADDLE_WIDTH / 2.0;
                 let ball_center = self.ball_pos.x + BALL_SIZE / 2.0;
                 let hit_offset = (ball_center - paddle_center) / (PADDLE_WIDTH / 2.0);
-                self.ball_vel.vx = hit_offset * BALL_SPEED * 0.5;
+                self.ball_vel.vx = hit_offset * BALL_SPEED;
                 self.ball_vel.vy = -BALL_SPEED; // Ensure upward bounce
 
                 // Normalize velocity to maintain constant speed
@@ -176,26 +222,36 @@ impl GameEngine {
 
         // Check wall collisions
         // Top wall (y = 0)
-        if ball_transform.position.y <= 0.0 {
+        if self.ball_pos.y <= 0.0 {
             self.ball_vel.vy = -self.ball_vel.vy; // Bounce down
             self.ball_pos.y = 0.0; // Clamp to boundary
         }
 
         // Left wall (x = 0)
-        if ball_transform.position.x <= 0.0 {
+        if self.ball_pos.x <= 0.0 {
             self.ball_vel.vx = -self.ball_vel.vx; // Bounce right
             self.ball_pos.x = 0.0; // Clamp to boundary
         }
 
         // Right wall (x = GAME_WIDTH - BALL_SIZE)
-        if ball_transform.position.x >= GAME_WIDTH - BALL_SIZE {
+        if self.ball_pos.x >= GAME_WIDTH - BALL_SIZE {
             self.ball_vel.vx = -self.ball_vel.vx; // Bounce left
             self.ball_pos.x = GAME_WIDTH - BALL_SIZE; // Clamp to boundary
         }
 
-        // Check game over conditions
+        // Bottom wall collision removed - ball can fall through
+    }
+
+    fn check_game_conditions(&mut self) {
+        // Check ball fell off (gone below the screen)
         if self.ball_pos.y > GAME_HEIGHT {
-            self.game_over = true;
+            self.lives = self.lives.saturating_sub(1);
+            if self.lives == 0 {
+                self.state = GameState::GameOver;
+                self.game_over = true;
+            } else {
+                self.reset_ball();
+            }
         }
 
         // Check win condition
@@ -203,41 +259,73 @@ impl GameEngine {
             self.level += 1;
             self.bricks = Self::create_brick_layout();
         }
+    }
 
-        // Record for replay
-        if let Some(ref mut replay) = self.replay {
-            replay.record_input(self.tick, action);
-        }
+    fn reset_ball(&mut self) {
+        self.ball_pos = Position::new(GAME_WIDTH / 2.0, GAME_HEIGHT / 2.0);
+        self.ball_vel = Velocity::new(0.5, BALL_SPEED); // Slight angle instead of straight down
+        self.paddle_pos = Position::new(GAME_WIDTH / 2.0 - PADDLE_WIDTH / 2.0, GAME_HEIGHT - 2.0);
+    }
 
-        self.tick += 1;
+    fn reset_game(&mut self) {
+        self.score = 0;
+        self.level = 1;
+        self.lives = 3;
+        self.state = GameState::Playing;
+        self.game_over = false;
+        self.bricks = Self::create_brick_layout();
+        self.reset_ball();
     }
 
     /// Run single render frame
     fn render_frame(&mut self) -> io::Result<()> {
         self.render.clear();
 
-        // Draw paddle
-        self.render.draw_rect(
-            self.paddle_pos,
-            Size::new(PADDLE_WIDTH, PADDLE_HEIGHT),
-            '█',
-        );
+        match self.state {
+            GameState::Menu => {
+                self.render.draw_text(GAME_WIDTH as usize / 2 - 10, GAME_HEIGHT as usize / 2 - 2, "BATBALL GAME");
+                self.render.draw_text(GAME_WIDTH as usize / 2 - 15, GAME_HEIGHT as usize / 2, "Press ENTER or SPACE to Start");
+                self.render.draw_text(GAME_WIDTH as usize / 2 - 10, GAME_HEIGHT as usize / 2 + 2, "Use A/D or Left/Right to move");
+            }
+            GameState::Playing => {
+                // Draw paddle
+                self.render.draw_rect(
+                    self.paddle_pos,
+                    Size::new(PADDLE_WIDTH, PADDLE_HEIGHT),
+                    '█',
+                );
 
-        // Draw ball
-        self.render
-            .draw_rect(self.ball_pos, Size::new(BALL_SIZE, BALL_SIZE), '●');
-
-        // Draw bricks
-        for (pos, state) in &self.bricks {
-            if *state == BrickState::Intact {
+                // Draw ball
                 self.render
-                    .draw_rect(*pos, Size::new(BRICK_WIDTH, BRICK_HEIGHT), '#');
+                    .draw_rect(self.ball_pos, Size::new(BALL_SIZE, BALL_SIZE), '●');
+
+                // Draw bricks
+                for (pos, state) in &self.bricks {
+                    if *state == BrickState::Intact {
+                        self.render
+                            .draw_rect(*pos, Size::new(BRICK_WIDTH, BRICK_HEIGHT), '#');
+                    }
+                }
+
+                // Draw walls
+                if let [top, left, right, bottom] = &self.walls[..] {
+                    self.render.draw_rect(*top, Size::new(GAME_WIDTH, 1.0), '=');
+                    self.render.draw_rect(*left, Size::new(1.0, GAME_HEIGHT), '|');
+                    self.render.draw_rect(*right, Size::new(1.0, GAME_HEIGHT), '|');
+                    self.render.draw_rect(*bottom, Size::new(GAME_WIDTH, 1.0), '=');
+                }
+
+                // Draw UI
+                let score_text = format!("Score: {} | Level: {} | Lives: {}", self.score, self.level, self.lives);
+                self.render.draw_text(1, 1, &score_text);
+            }
+            GameState::GameOver => {
+                self.render.draw_text(GAME_WIDTH as usize / 2 - 5, GAME_HEIGHT as usize / 2 - 2, "GAME OVER");
+                let final_score = format!("Final Score: {} (Level {})", self.score, self.level);
+                self.render.draw_text(GAME_WIDTH as usize / 2 - final_score.len() / 2, GAME_HEIGHT as usize / 2, &final_score);
+                self.render.draw_text(GAME_WIDTH as usize / 2 - 15, GAME_HEIGHT as usize / 2 + 2, "Press ENTER or SPACE to Try Again");
             }
         }
-
-        // Draw UI
-        let score_text = format!("Score: {} | Level: {}", self.score, self.level);
-        self.render.draw_text(1, 1, &score_text);
 
         self.render.render()?;
         Ok(())
@@ -246,15 +334,17 @@ impl GameEngine {
     /// Main game loop (should be called regularly)
     pub fn update(&mut self) -> io::Result<bool> {
         let now = Instant::now();
+        let physics_dt = 1.0 / self.physics_fps as f32;
+        let render_dt = 1.0 / self.render_fps as f32;
 
-        // Physics at 120fps
-        if now.duration_since(self.last_physics).as_secs_f32() >= 1.0 / self.physics_fps as f32 {
+        // Catch up on physics ticks
+        while now.duration_since(self.last_physics).as_secs_f32() >= physics_dt {
             self.update_physics();
-            self.last_physics = now;
+            self.last_physics += std::time::Duration::from_secs_f64(physics_dt as f64);
         }
 
-        // Render at 60fps
-        if now.duration_since(self.last_render).as_secs_f32() >= 1.0 / self.render_fps as f32 {
+        // Render if it's time
+        if now.duration_since(self.last_render).as_secs_f32() >= render_dt {
             self.render_frame()?;
             self.last_render = now;
         }

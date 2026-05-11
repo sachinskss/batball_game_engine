@@ -40,28 +40,35 @@ impl RenderSystem {
 
     /// Draw a filled rectangle
     pub fn draw_rect(&mut self, pos: Position, size: Size, ch: char) {
+        if pos.x < 0.0 || pos.y < 0.0 {
+            return;
+        }
         let start_x = pos.x as usize;
         let start_y = pos.y as usize;
+        
+        if start_x >= self.width || start_y >= self.height {
+            return;
+        }
+
         let end_x = ((pos.x + size.width) as usize).min(self.width);
         let end_y = ((pos.y + size.height) as usize).min(self.height);
 
         for y in start_y..end_y {
             for x in start_x..end_x {
-                if y < self.height && x < self.width {
-                    self.buffer[y * self.width + x] = ch;
-                }
+                self.buffer[y * self.width + x] = ch;
             }
         }
     }
 
     /// Draw text at position
     pub fn draw_text(&mut self, x: usize, y: usize, text: &str) {
-        if y >= self.height {
+        if y >= self.height || x >= self.width {
             return;
         }
         for (i, c) in text.chars().enumerate() {
-            let pos = y * self.width + x + i;
-            if pos < self.buffer.len() && x + i < self.width {
+            let current_x = x + i;
+            if current_x < self.width {
+                let pos = y * self.width + current_x;
                 self.buffer[pos] = c;
             }
         }
