@@ -74,12 +74,31 @@ impl CollisionSystem {
         }
     }
 
-    /// Resolve ball collision with reflection
+    /// Resolve ball collision with reflection and position correction
     pub fn reflect_velocity(
+        ball_transform: &mut Transform,
+        other_transform: &Transform,
         velocity: &mut Velocity,
         side: CollisionSide,
         paddle_vx: Option<f32>,
     ) {
+        // First, correct position to prevent penetration
+        match side {
+            CollisionSide::Top => {
+                ball_transform.position.y = other_transform.position.y - ball_transform.size.height;
+            }
+            CollisionSide::Bottom => {
+                ball_transform.position.y = other_transform.position.y + other_transform.size.height;
+            }
+            CollisionSide::Left => {
+                ball_transform.position.x = other_transform.position.x - ball_transform.size.width;
+            }
+            CollisionSide::Right => {
+                ball_transform.position.x = other_transform.position.x + other_transform.size.width;
+            }
+        }
+
+        // Then reflect velocity
         match side {
             CollisionSide::Top | CollisionSide::Bottom => {
                 velocity.vy = -velocity.vy;

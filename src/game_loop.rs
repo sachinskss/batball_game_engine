@@ -167,7 +167,7 @@ impl GameEngine {
     }
 
     fn check_collisions(&mut self) {
-        let ball_transform = Transform::new(
+        let mut ball_transform = Transform::new(
             self.ball_pos.x,
             self.ball_pos.y,
             BALL_SIZE,
@@ -183,7 +183,7 @@ impl GameEngine {
         );
 
         if let Some(side) = Physics::resolve_ball_collision(
-            &ball_transform,
+            &mut ball_transform,
             &paddle_transform,
             &mut self.ball_vel,
             Some(0.0),
@@ -191,7 +191,7 @@ impl GameEngine {
             if side == CollisionSide::Top {
                 // Calculate angle based on hit position
                 let paddle_center = self.paddle_pos.x + PADDLE_WIDTH / 2.0;
-                let ball_center = self.ball_pos.x + BALL_SIZE / 2.0;
+                let ball_center = ball_transform.position.x + BALL_SIZE / 2.0;
                 let hit_offset = (ball_center - paddle_center) / (PADDLE_WIDTH / 2.0);
                 self.ball_vel.vx = hit_offset * BALL_SPEED;
                 self.ball_vel.vy = -BALL_SPEED; // Ensure upward bounce
@@ -213,33 +213,34 @@ impl GameEngine {
             let brick_transform = Transform::new(brick_pos.x, brick_pos.y, BRICK_WIDTH, BRICK_HEIGHT);
 
             if let Some(_collision) =
-                Physics::resolve_ball_collision(&ball_transform, &brick_transform, &mut self.ball_vel, None)
+                Physics::resolve_ball_collision(&mut ball_transform, &brick_transform, &mut self.ball_vel, None)
             {
                 *state = BrickState::Destroyed;
                 self.score += 10;
             }
         }
 
-        // Check wall collisions
+        // Sync position from collision system
+        self.ball_pos = ball_transform.position;
+
+        // Check wall collisions - now using corrected position from entity collisions
         // Top wall (y = 0)
         if self.ball_pos.y <= 0.0 {
-            self.ball_vel.vy = -self.ball_vel.vy; // Bounce down
-            self.ball_pos.y = 0.0; // Clamp to boundary
+            self.ball_vel.vy = self.ball_vel.vy.abs(); // Ensure moving down
+            self.ball_pos.y = 0.0;
         }
 
         // Left wall (x = 0)
         if self.ball_pos.x <= 0.0 {
-            self.ball_vel.vx = -self.ball_vel.vx; // Bounce right
-            self.ball_pos.x = 0.0; // Clamp to boundary
+            self.ball_vel.vx = self.ball_vel.vx.abs(); // Ensure moving right
+            self.ball_pos.x = 0.0;
         }
 
         // Right wall (x = GAME_WIDTH - BALL_SIZE)
         if self.ball_pos.x >= GAME_WIDTH - BALL_SIZE {
-            self.ball_vel.vx = -self.ball_vel.vx; // Bounce left
-            self.ball_pos.x = GAME_WIDTH - BALL_SIZE; // Clamp to boundary
+            self.ball_vel.vx = -self.ball_vel.vx.abs(); // Ensure moving left
+            self.ball_pos.x = GAME_WIDTH - BALL_SIZE;
         }
-
-        // Bottom wall collision removed - ball can fall through
     }
 
     fn check_game_conditions(&mut self) {
@@ -320,10 +321,12 @@ impl GameEngine {
                 self.render.draw_text(1, 1, &score_text);
             }
             GameState::GameOver => {
-                self.render.draw_text(GAME_WIDTH as usize / 2 - 5, GAME_HEIGHT as usize / 2 - 2, "GAME OVER");
+                let center_x = (GAME_WIDTH as usize) / 2;
+                self.render.draw_text(center_x.saturating_sub(5), (GAME_HEIGHT as usize) / 2 - 2, "GAME OVER");
                 let final_score = format!("Final Score: {} (Level {})", self.score, self.level);
-                self.render.draw_text(GAME_WIDTH as usize / 2 - final_score.len() / 2, GAME_HEIGHT as usize / 2, &final_score);
-                self.render.draw_text(GAME_WIDTH as usize / 2 - 15, GAME_HEIGHT as usize / 2 + 2, "Press ENTER or SPACE to Try Again");
+                let score_x = center_x.saturating_sub(final_score.len() / 2);
+                self.render.draw_text(score_x, (GAME_HEIGHT as usize) / 2, &final_score);
+                self.render.draw_text(center_x.saturating_sub(15), (GAME_HEIGHT as usize) / 2 + 2, "Press ENTER or SPACE to Try Again");
             }
         }
 

@@ -20,13 +20,20 @@ mod tests {
 
     #[test]
     fn test_ball_reflection_top() {
-        let mut ball_vel = Velocity::new(5.0, -5.0);
+        let mut ball_transform = Transform::new(10.0, 10.0, 1.0, 1.0);
         let collision = CollisionSystem::get_collision_side(
-            &Transform::new(10.0, 10.0, 1.0, 1.0),
+            &ball_transform,
             &Transform::new(10.0, 5.0, 10.0, 1.0),
         );
+        let mut ball_vel = Velocity::new(5.0, -5.0);
 
-        CollisionSystem::reflect_velocity(&mut ball_vel, collision, None);
+        CollisionSystem::reflect_velocity(
+            &mut ball_transform,
+            &Transform::new(10.0, 5.0, 10.0, 1.0),
+            &mut ball_vel,
+            collision,
+            None,
+        );
 
         // Should reflect vy
         assert!(ball_vel.vy > 0.0);

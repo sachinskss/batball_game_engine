@@ -124,7 +124,7 @@ pub struct GameSnapshot {
 // Game constants for deterministic physics
 pub const GAME_WIDTH: f32 = 80.0;
 pub const GAME_HEIGHT: f32 = 24.0;
-pub const PADDLE_WIDTH: f32 = 10.0;
+pub const PADDLE_WIDTH: f32 = 4.0;
 pub const PADDLE_HEIGHT: f32 = 1.0;
 pub const BALL_SIZE: f32 = 1.0;
 pub const BRICK_WIDTH: f32 = 8.0;

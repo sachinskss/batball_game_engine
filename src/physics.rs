@@ -51,14 +51,14 @@ impl Physics {
 
     /// Check collision and resolve ball physics
     pub fn resolve_ball_collision(
-        ball_transform: &Transform,
+        ball_transform: &mut Transform,
         other_transform: &Transform,
         ball_velocity: &mut Velocity,
         paddle_vx: Option<f32>,
     ) -> Option<CollisionSide> {
         if CollisionSystem::check_collision(ball_transform, other_transform) {
             let side = CollisionSystem::get_collision_side(ball_transform, other_transform);
-            CollisionSystem::reflect_velocity(ball_velocity, side, paddle_vx);
+            CollisionSystem::reflect_velocity(ball_transform, other_transform, ball_velocity, side, paddle_vx);
             Some(side)
         } else {
             None
